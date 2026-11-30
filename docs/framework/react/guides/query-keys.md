@@ -57,10 +57,11 @@ This means that no matter the order of keys in objects, all of the following que
 ```tsx
 useQuery({ queryKey: ['todos', { status, page }], ... })
 useQuery({ queryKey: ['todos', { page, status }], ...})
-useQuery({ queryKey: ['todos', { page, status, other: undefined }], ... })
 ```
 
 [//]: # 'Example3'
+
+Note that `undefined` is a significant value in query keys: `['todos', { other: undefined }]` is **not** equal to `['todos', {}]`, and `Date` objects are not equal to their ISO string representation.
 
 The following query keys, however, are not equal. Array item order matters!
 

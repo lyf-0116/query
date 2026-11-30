@@ -787,6 +787,35 @@ describe('queryClient', () => {
 
   /** @deprecated */
   describe('fetchQuery', () => {
+    it('should fetch separately for keys that previously hashed equal', async () => {
+      // A list page using `['todos', { status: undefined }]` and a detail page
+      // using `['todos', {}]` must not share a cache entry.
+      const listKey = ['todos', { status: undefined }]
+      const detailKey = ['todos', {}]
+      const listFn = vi.fn(() => sleep(10).then(() => 'list-data'))
+      const detailFn = vi.fn(() => sleep(10).then(() => 'detail-data'))
+
+      // oxlint-disable-next-line tanstack-query/no-restricted-syntax -- grandfathered direct test
+      const listPromise = queryClient.fetchQuery({
+        queryKey: listKey,
+        queryFn: listFn,
+      })
+      await vi.advanceTimersByTimeAsync(10)
+      // oxlint-disable-next-line tanstack-query/no-restricted-syntax -- grandfathered direct test
+      const detailPromise = queryClient.fetchQuery({
+        queryKey: detailKey,
+        queryFn: detailFn,
+      })
+      await vi.advanceTimersByTimeAsync(10)
+
+      await expect(listPromise).resolves.toBe('list-data')
+      await expect(detailPromise).resolves.toBe('detail-data')
+      expect(listFn).toHaveBeenCalledTimes(1)
+      expect(detailFn).toHaveBeenCalledTimes(1)
+      expect(queryClient.getQueryData(listKey)).toBe('list-data')
+      expect(queryClient.getQueryData(detailKey)).toBe('detail-data')
+    })
+
     it('should not type-error with strict query key', async () => {
       type StrictData = 'data'
       type StrictQueryKey = ['strict', ...ReturnType<typeof createKey>]

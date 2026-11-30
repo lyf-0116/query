@@ -1,7 +1,7 @@
 import { notifyManager } from './notifyManager'
 import { Query } from './query'
 import { Subscribable } from './subscribable'
-import { hashQueryKeyByOptions, matchQuery } from './utils'
+import { hashKey, hashQueryKeyByOptions, matchQuery } from './utils'
 import type { Action, QueryState } from './query'
 import type { QueryClient } from './queryClient'
 import type { QueryObserver } from './queryObserver'
@@ -156,6 +156,10 @@ export class QueryCache extends Subscribable<QueryCacheListener> {
    * @param state - The initial state of a newly created query, e.g. when hydrating. Ignored if the
    * query already exists.
    * @returns The existing or newly created query.
+    * @remarks
+    * If a custom `queryKeyHashFn` maps two different keys to the same hash, the colliding
+    * entries are kept apart by namespacing the hash with the default key hash
+    * (`<hash>__<defaultHash>`), so each key gets its own cache entry.
    * @example
    * ```ts
    * const queryCache = queryClient.getQueryCache()
@@ -180,9 +184,28 @@ export class QueryCache extends Subscribable<QueryCacheListener> {
     state?: QueryState<TData, TError>,
   ): Query<TQueryFnData, TError, TData, TQueryKey> {
     const queryKey = options.queryKey
-    const queryHash =
+    let queryHash =
       options.queryHash ?? hashQueryKeyByOptions(queryKey, options)
     let query = this.get<TQueryFnData, TError, TData, TQueryKey>(queryHash)
+
+    if (options.queryKeyHashFn) {
+      // A custom `queryKeyHashFn` can map different keys to the same hash. Keep
+      // those keys in separate entries by namespacing the hash with the default
+      // key hash, so a later query never receives another key's data.
+      const keyHash = hashKey(queryKey)
+      if (query && hashKey(query.queryKey) !== keyHash) {
+        queryHash = `${queryHash}__${keyHash}`
+        query = this.get(queryHash)
+      } else if (!query) {
+        const namespacedQuery = this.get<TQueryFnData, TError, TData, TQueryKey>(
+          `${queryHash}__${keyHash}`,
+        )
+        if (namespacedQuery) {
+          queryHash = namespacedQuery.queryHash
+          query = namespacedQuery
+        }
+      }
+    }
 
     if (!query) {
       query = new Query({

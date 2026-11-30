@@ -35,10 +35,12 @@ injectQuery(() => ({queryKey: ['todos', {type: 'done'}], ...}))
 ```ts
 injectQuery(() => ({ queryKey: ['todos', { status, page }], ... }))
 injectQuery(() => ({ queryKey: ['todos', { page, status }], ...}))
-injectQuery(() => ({ queryKey: ['todos', { page, status, other: undefined }], ... }))
 ```
 
 [//]: # 'Example3'
+
+Note that `undefined` is a significant value in query keys: `['todos', { other: undefined }]` is **not** equal to `['todos', {}]`, and `Date` objects are not equal to their ISO string representation.
+
 [//]: # 'Example4'
 
 ```ts

@@ -217,7 +217,16 @@ export function matchQuery(
 
   if (queryKey) {
     if (exact) {
-      if (query.queryHash !== hashQueryKeyByOptions(queryKey, query.options)) {
+      const queryHash = hashQueryKeyByOptions(queryKey, query.options)
+      if (
+        query.queryHash !== queryHash &&
+        // A query whose hash was namespaced by `QueryCache.build` after a custom
+        // `queryKeyHashFn` collision still matches its own key exactly.
+        !(
+          query.options.queryKeyHashFn &&
+          hashKey(query.queryKey) === hashKey(queryKey)
+        )
+      ) {
         return false
       }
     } else if (!partialMatchKey(query.queryKey, queryKey)) {
@@ -312,6 +321,14 @@ export function hashQueryKeyByOptions<TQueryKey extends QueryKey = QueryKey>(
 /**
  * Default query & mutation keys hash function.
  * Hashes the value into a stable hash.
+ *
+ * The hash is type-aware: `undefined` values and `Date` objects are encoded with a
+ * `\0`-prefixed sentinel, so `['todos', { status: undefined }]` does not collide with
+ * `['todos', {}]`, `['todos', undefined]` does not collide with `['todos', null]`, and a
+ * `Date` does not collide with its ISO string representation. Strings that already start
+ * with `\0` are escaped by prefixing another `\0`, so sentinel encodings cannot be forged
+ * by user data. Keys without `undefined` values, `Date` objects, or `\0`-prefixed strings
+ * hash exactly as before, so previously persisted hashes for those keys stay valid.
  * @param queryKey - The query or mutation key to hash.
  * @returns The stable hash of the key, as a JSON string.
  * @example
@@ -321,25 +338,43 @@ export function hashQueryKeyByOptions<TQueryKey extends QueryKey = QueryKey>(
  * ```
  */
 export function hashKey(queryKey: QueryKey | MutationKey): string {
-  return JSON.stringify(queryKey, (_, val) =>
-    isPlainObject(val)
-      ? Object.keys(val)
-          .sort()
-          .reduce((result, key) => {
-            result[key] = val[key]
-            return result
-          }, {} as any)
-      : val,
-  )
+  return JSON.stringify(queryKey, function (this: any, key, val) {
+    if (isPlainObject(val)) {
+      return Object.keys(val)
+        .sort()
+        .reduce((result, key) => {
+          result[key] = val[key]
+          return result
+        }, {} as any)
+    }
+    if (val === undefined) {
+      return '\0undefined'
+    }
+    // `val` is already serialized at this point (e.g. a Date became its ISO string
+    // via `toJSON`), so check the original value on the holder to tell types apart.
+    const original = this[key]
+    if (original instanceof Date) {
+      return `\0date:${val}`
+    }
+    if (typeof val === 'string' && val.charCodeAt(0) === 0) {
+      return `\0${val}`
+    }
+    return val
+  })
 }
 
 /**
  * Checks if key `b` partially matches with key `a`.
+ * An `undefined` property value only matches a property that exists with the value
+ * `undefined`; it does not match a missing property. This mirrors the normalization
+ * used by {@link hashKey}, so partial and exact matching agree on `undefined`.
  * @param a - The key to check, e.g. a query's own key.
  * @param b - The (partial) key to match against `a`.
  * @returns `true` if every array element or object property in `b` matches the one at the same
  * position in `a`.
  */
+const hasOwn = Object.prototype.hasOwnProperty
+
 export function partialMatchKey(a: QueryKey, b: QueryKey): boolean
 export function partialMatchKey(a: any, b: any): boolean {
   if (a === b) {
@@ -367,7 +402,7 @@ export function partialMatchKey(a: any, b: any): boolean {
 
     const bKeys = Object.keys(b)
     for (const key of bKeys) {
-      if (!partialMatchKey(a[key], b[key])) {
+      if (!hasOwn.call(a, key) || !partialMatchKey(a[key], b[key])) {
         return false
       }
     }
@@ -376,8 +411,6 @@ export function partialMatchKey(a: any, b: any): boolean {
 
   return false
 }
-
-const hasOwn = Object.prototype.hasOwnProperty
 
 /**
  * This function returns `a` if `b` is deeply equal.

@@ -206,15 +206,25 @@ describe('core/utils', () => {
       expect(partialMatchKey(a, b)).toBe(false)
     })
 
-    it('should treat undefined object properties as matching missing properties', () => {
+    it('should not match undefined object properties against missing properties', () => {
       const queryKeyWithUndefined = ['todos', { filters: undefined }]
       const queryKeyWithoutProperty = ['todos', {}]
 
       expect(
         partialMatchKey(queryKeyWithoutProperty, queryKeyWithUndefined),
-      ).toBe(true)
+      ).toBe(false)
+      // An empty partial object still matches any object at that position
       expect(
         partialMatchKey(queryKeyWithUndefined, queryKeyWithoutProperty),
+      ).toBe(true)
+    })
+
+    it('should match undefined object properties against present undefined properties', () => {
+      expect(
+        partialMatchKey(
+          ['todos', { filters: undefined, page: 1 }],
+          ['todos', { filters: undefined }],
+        ),
       ).toBe(true)
     })
 
@@ -636,11 +646,41 @@ describe('core/utils', () => {
       expect(hashKey(nested1)).toStrictEqual(hashKey(nested2))
     })
 
-    it('should hash undefined object properties the same as missing properties', () => {
+    it('should hash undefined object properties differently from missing properties', () => {
       const withUndefined = ['todos', { filters: undefined }]
       const withoutProperty = ['todos', {}]
 
-      expect(hashKey(withUndefined)).toStrictEqual(hashKey(withoutProperty))
+      expect(hashKey(withUndefined)).not.toStrictEqual(hashKey(withoutProperty))
+    })
+
+    it('should hash undefined array items differently from null', () => {
+      expect(hashKey(['todos', undefined])).not.toStrictEqual(
+        hashKey(['todos', null]),
+      )
+      expect(hashKey(['todos', null])).toStrictEqual(
+        JSON.stringify(['todos', null]),
+      )
+    })
+
+    it('should hash Dates differently from their ISO string representation', () => {
+      const date = new Date('2024-01-01T00:00:00.000Z')
+
+      expect(hashKey(['todos', date])).not.toStrictEqual(
+        hashKey(['todos', '2024-01-01T00:00:00.000Z']),
+      )
+      // Same point in time still hashes the same
+      expect(hashKey(['todos', date])).toStrictEqual(
+        hashKey(['todos', new Date('2024-01-01T00:00:00.000Z')]),
+      )
+    })
+
+    it('should not let sentinel-looking strings collide with encoded values', () => {
+      expect(hashKey(['todos', undefined])).not.toStrictEqual(
+        hashKey(['todos', '\0undefined']),
+      )
+      expect(hashKey(['todos', '\0undefined'])).not.toStrictEqual(
+        hashKey(['todos', '\0\0undefined']),
+      )
     })
   })
 

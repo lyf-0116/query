@@ -463,6 +463,90 @@ describe('queryCache', () => {
       expect(query.queryHash).toBe(customHash)
       expect(query.queryHash).not.toBe(hashKey(key))
     })
+
+    it('should not share an entry between keys that differ only by an undefined property', () => {
+      const listKey = ['todos', { status: undefined }]
+      const detailKey = ['todos', {}]
+
+      const listQuery = queryCache.build(queryClient, { queryKey: listKey })
+      const detailQuery = queryCache.build(queryClient, { queryKey: detailKey })
+
+      expect(detailQuery).not.toBe(listQuery)
+      expect(queryCache.getAll()).toHaveLength(2)
+      expect(queryCache.build(queryClient, { queryKey: listKey })).toBe(
+        listQuery,
+      )
+      expect(queryCache.build(queryClient, { queryKey: detailKey })).toBe(
+        detailQuery,
+      )
+    })
+
+    it('should not share an entry between undefined and null array items', () => {
+      const withUndefined = queryCache.build(queryClient, {
+        queryKey: ['todos', undefined],
+      })
+      const withNull = queryCache.build(queryClient, {
+        queryKey: ['todos', null],
+      })
+
+      expect(withNull).not.toBe(withUndefined)
+      expect(queryCache.getAll()).toHaveLength(2)
+    })
+
+    it('should not share an entry between a Date and its ISO string', () => {
+      const withDate = queryCache.build(queryClient, {
+        queryKey: ['todos', new Date('2024-01-01T00:00:00.000Z')],
+      })
+      const withString = queryCache.build(queryClient, {
+        queryKey: ['todos', '2024-01-01T00:00:00.000Z'],
+      })
+
+      expect(withString).not.toBe(withDate)
+      expect(queryCache.getAll()).toHaveLength(2)
+    })
+
+    it('should namespace entries when a custom queryKeyHashFn maps different keys to the same hash', () => {
+      const key1 = ['todos', 1]
+      const key2 = ['todos', 2]
+      const queryKeyHashFn = () => 'same-hash'
+
+      const query1 = queryCache.build(queryClient, {
+        queryKey: key1,
+        queryKeyHashFn,
+      })
+      const query2 = queryCache.build(queryClient, {
+        queryKey: key2,
+        queryKeyHashFn,
+      })
+
+      expect(query2).not.toBe(query1)
+      expect(query1.queryHash).toBe('same-hash')
+      expect(query2.queryHash).toBe(`same-hash__${hashKey(key2)}`)
+      expect(queryCache.getAll()).toHaveLength(2)
+
+      // Subsequent builds resolve to the same entries again
+      expect(
+        queryCache.build(queryClient, { queryKey: key1, queryKeyHashFn }),
+      ).toBe(query1)
+      expect(
+        queryCache.build(queryClient, { queryKey: key2, queryKeyHashFn }),
+      ).toBe(query2)
+    })
+
+    it('should match namespaced entries by their own key with exact filters', () => {
+      const key1 = ['todos', 1]
+      const key2 = ['todos', 2]
+      const queryKeyHashFn = () => 'same-hash'
+
+      queryCache.build(queryClient, { queryKey: key1, queryKeyHashFn })
+      const query2 = queryCache.build(queryClient, {
+        queryKey: key2,
+        queryKeyHashFn,
+      })
+
+      const matches = queryCache.findAll({ queryKey: key2, exact: true })
+      expect(matches).toContain(query2)
+    })
   })
 
   describe('QueryCache.remove', () => {
