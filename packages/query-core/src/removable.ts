@@ -35,16 +35,19 @@ export abstract class Removable {
   }
 
   /**
-   * Updates `gcTime`, keeping the longest one seen so far. Without a value, it defaults to 5 minutes
-   * on the client and `Infinity` on the server.
+   * Sets `gcTime` from the latest options, replacing the value applied before. Without a value, it
+   * defaults to 5 minutes on the client and `Infinity` on the server. If the entry is already
+   * waiting on a garbage collection timeout, that timeout is re-armed with the new duration so a
+   * runtime change takes effect immediately instead of keeping the old delay.
    * @param newGcTime - The `gcTime` from the latest options, if any.
    */
   protected updateGcTime(newGcTime: number | undefined): void {
-    // Default to 5 minutes (Infinity for server-side) if no gcTime is set
-    this.gcTime = Math.max(
-      this.gcTime || 0,
-      newGcTime ?? (isServerEnvironment() ? Infinity : 5 * 60 * 1000),
-    )
+    this.gcTime =
+      newGcTime ?? (isServerEnvironment() ? Infinity : 5 * 60 * 1000)
+
+    if (this.#gcTimeout !== undefined) {
+      this.scheduleGc()
+    }
   }
 
   /**
